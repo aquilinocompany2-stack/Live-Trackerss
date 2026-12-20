@@ -1,0 +1,71 @@
+# Codemagic workflows. Everything uses mac_mini_m2, the machine included in the FREE plan.
+# (linux_x2 / mac_mini_m4 need billing enabled, so they are NOT used here.)
+# Import the repo in Codemagic and choose "Use codemagic.yaml".
+
+workflows:
+
+  # Android debug APK - installable on any Android phone. No accounts needed.
+  android-debug-apk:
+    name: Android debug APK (free)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 20
+      java: 21            # Capacitor 7 requires JDK 21
+      vars:
+        WHISPER_MODEL: "Xenova/whisper-base"   # tiny = smallest, small = most accurate (bigger app)
+    scripts:
+      - name: Install dependencies
+        script: npm install
+      - name: Download offline model + WASM runtime
+        script: npm run prepare:assets
+      - name: Build web app
+        script: npm run build
+      - name: Create / sync Android project
+        script: |
+          if [ ! -d android ]; then npx cap add android; fi
+          npx cap sync android
+      - name: Build debug APK
+        script: |
+          cd android
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+    artifacts:
+      - android/app/build/outputs/**/*.apk
+
+  # iOS unsigned SIMULATOR build - no Apple Developer account needed (for testing the build only).
+  ios-free-simulator:
+    name: iOS simulator build (free)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 20
+      xcode: latest
+      cocoapods: default
+      vars:
+        WHISPER_MODEL: "Xenova/whisper-base"
+    scripts:
+      - name: Install dependencies
+        script: npm install
+      - name: Download offline model + WASM runtime
+        script: npm run prepare:assets
+      - name: Build web app
+        script: npm run build
+      - name: Add / sync iOS project
+        script: |
+          if [ ! -d ios ]; then npx cap add ios; fi
+          npx cap sync ios
+      - name: Build unsigned simulator .app
+        script: |
+          xcodebuild build \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO
+          cd build/Build/Products/Debug-iphonesimulator
+          zip -r "$CM_BUILD_DIR/LocalAutoCaption-simulator.zip" App.app
+    artifacts:
+      - LocalAutoCaption-simulator.zip
